@@ -28,7 +28,7 @@ public class BidmadRnPluginPackage implements ReactPackage {
   @Override
   public List<ViewManager> createViewManagers(@NonNull ReactApplicationContext reactContext) {
     return Arrays.<ViewManager>asList(
-      new RNBannerViewManager(reactContext)
+      new RNBannerViewManager()
     );
   }
 }
