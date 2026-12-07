@@ -1,26 +1,33 @@
-import React, { useEffect } from "react";
-import { View, Button } from "react-native";
-import { NavigationContainer } from "@react-navigation/native";
-import { createStackNavigator } from "@react-navigation/stack";
+import React, { useEffect, useState } from "react";
+import { View, Button, StyleSheet } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import RewardAdSample from "./RewardAdSample";
 import InterstitialAdSample from "./InterstitialAdSample";
 import BannerAdSample from "./BannerAdSample";
+import GDPRSample from "./GDPRSample";
 
 import {
   RNBidmadCommon,
   RNBidmadTrackingAuthorizationStatus,
 } from "bidmad-rn-plugin";
 
-const Stack = createStackNavigator();
+type Screen = "Home" | "BannerAdSample" | "InterstitialAdSample" | "RewardAdSample" | "GDPRSample";
 
 export default function App() {
+  const [screen, setScreen] = useState<Screen>("Home");
+
   useEffect(() => {
     const initialAction = async () => {
-      // Before requesting ads, please initialize BidmadSDK first
-      await RNBidmadCommon.initializeSdk(
-        "Your iOS App Domain",
-        "Your Android App Domain"
+      // Enable debug logs before initializing, so the initialization is logged too.
+      await RNBidmadCommon.setDebug(true);
+
+      // Before requesting ads, please initialize BidmadSDK first.
+      // The public Bidmad sample domain (iOS and Android); use your own app domains.
+      const isInitialized = await RNBidmadCommon.initializeSdk(
+        "common-serving-bidmad.adop.co.kr",
+        "common-serving-bidmad.adop.co.kr"
       );
+      console.log(`BidmadSDK initialized: ${isInitialized}`);
 
       // Please set NSUserTrackingUsageDescription in info.plist before calling reqAdTrackingAuthorization method
       const appTrackingStatus =
@@ -39,55 +46,66 @@ export default function App() {
         case RNBidmadTrackingAuthorizationStatus.Authorized:
           console.log(`AppTrackingTransparency: AUTHORIZED`);
           break;
-        case RNBidmadTrackingAuthorizationStatus.LessThaniOS14:
-          console.log(`AppTrackingTransparency: LESS THAN IOS 14.5`);
-          break;
       }
-
-      // Enable debug logs by calling setDebug method
-      RNBidmadCommon.setDebug(true);
     };
 
     // initializeSdk method must first be called before any ad loading
-    initialAction();
-  });
+    initialAction().catch((error) => console.error("BidmadSDK setup failed", error));
+  }, []);
 
   return (
-    <NavigationContainer>
-      <Stack.Navigator initialRouteName="Home">
-        <Stack.Screen name="Home" component={HomeScreen} />
-        <Stack.Screen name="BannerAdSample" component={BannerAdSample} />
-        <Stack.Screen
-          name="InterstitialAdSample"
-          component={InterstitialAdSample}
-        />
-        <Stack.Screen name="RewardAdSample" component={RewardAdSample} />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.container}>
+        {screen === "Home" ? (
+          <HomeScreen onNavigate={setScreen} />
+        ) : (
+          <View style={styles.container}>
+            <Button title="< Back" onPress={() => setScreen("Home")} />
+            {screen === "BannerAdSample" && <BannerAdSample />}
+            {screen === "InterstitialAdSample" && <InterstitialAdSample />}
+            {screen === "RewardAdSample" && <RewardAdSample />}
+            {screen === "GDPRSample" && <GDPRSample />}
+          </View>
+        )}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
-function HomeScreen({ navigation }: any) {
+function HomeScreen({ onNavigate }: { onNavigate: (screen: Screen) => void }) {
   return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-      <View style={{ paddingTop: 5, paddingBottom: 5 }}>
+    <View style={styles.home}>
+      <View style={styles.button}>
         <Button
           title="Banner Ad Sample"
-          onPress={() => navigation.navigate("BannerAdSample")}
+          onPress={() => onNavigate("BannerAdSample")}
         />
       </View>
-      <View style={{ paddingTop: 5, paddingBottom: 5 }}>
+      <View style={styles.button}>
         <Button
           title="Interstitial Ad Sample"
-          onPress={() => navigation.navigate("InterstitialAdSample")}
+          onPress={() => onNavigate("InterstitialAdSample")}
         />
       </View>
-      <View style={{ paddingTop: 5, paddingBottom: 5 }}>
+      <View style={styles.button}>
         <Button
           title="Reward Ad Sample"
-          onPress={() => navigation.navigate("RewardAdSample")}
+          onPress={() => onNavigate("RewardAdSample")}
+        />
+      </View>
+      <View style={styles.button}>
+        <Button
+          title="GDPR Sample"
+          onPress={() => onNavigate("GDPRSample")}
         />
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  // The sample screens use dark text; keep a light background in dark mode too.
+  container: { flex: 1, backgroundColor: "white" },
+  home: { flex: 1, alignItems: "center", justifyContent: "center" },
+  button: { paddingTop: 5, paddingBottom: 5 },
+});

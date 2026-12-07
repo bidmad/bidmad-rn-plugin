@@ -1,12 +1,14 @@
-import React, { useRef, useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import {
   requireNativeComponent,
   UIManager,
   Platform,
   View,
   findNodeHandle,
-  NativeEventEmitter,
 } from "react-native";
+import type { NativeSyntheticEvent, ViewStyle } from "react-native";
+import { LINKING_ERROR, parseAdInfo } from "./nativeModules";
+import type { NativeAdInfo, RNBidmadAdInfo } from "./nativeModules";
 
 export const RNBidmadBannerSize = {
   BANNER: "320x50",
@@ -14,238 +16,114 @@ export const RNBidmadBannerSize = {
   MREC: "300x250",
 } as const;
 
-const LINKING_ERROR =
-  `The package 'bidmad-rn-plugin' doesn't seem to be linked. Make sure: \n\n` +
-  Platform.select({ ios: "- You have run 'pod install'\n", default: "" }) +
-  "- You rebuilt the app after installing the package\n";
+export type RNBidmadBannerSizeValue =
+  (typeof RNBidmadBannerSize)[keyof typeof RNBidmadBannerSize];
 
 const ComponentName = "RNBidmadBannerComponent";
-const RNBidmadBannerComponent = requireNativeComponent(ComponentName);
 
-var androidEventEmitter: NativeEventEmitter | null = null;
-var androidCallbackEvents: any = {};
+type NativeBannerProps = {
+  style: ViewStyle;
+  zoneId?: string;
+  onLoad: (event: NativeSyntheticEvent<{ info?: NativeAdInfo }>) => void;
+  onLoadFail: (event: NativeSyntheticEvent<{ error?: string; errorCode?: number }>) => void;
+  onClickHandler: (event: NativeSyntheticEvent<{ info?: NativeAdInfo }>) => void;
+};
 
-if (Platform.OS === "android") {
-  androidEventEmitter = new NativeEventEmitter();
+// Resolved on first render, so importing the package never throws when the native side is missing.
+let NativeBanner: ReturnType<typeof requireNativeComponent<NativeBannerProps>> | null = null;
+function getNativeBanner() {
+  if (NativeBanner === null) {
+    if (!UIManager.hasViewManagerConfig(ComponentName)) {
+      throw new Error(LINKING_ERROR);
+    }
+    NativeBanner = requireNativeComponent<NativeBannerProps>(ComponentName);
+  }
+  return NativeBanner;
 }
+
+type RNBidmadPluginRef = React.RefObject<React.ComponentRef<typeof View> | null>;
 
 export class RNBidmadBannerController {
   private bidmadRef: RNBidmadPluginRef;
-  private props: RNBidmadBannerProps;
 
-  constructor(bidmadRef: RNBidmadPluginRef, props: RNBidmadBannerProps) {
+  constructor(bidmadRef: RNBidmadPluginRef) {
     this.bidmadRef = bidmadRef;
-    this.props = props;
   }
 
+  /**
+   * Asks the SDK to load an ad, as the native load() does. The banner loads by itself when it
+   * appears, and a loaded banner refreshes on the zone's interval; while an ad is loaded the SDK
+   * ignores this call, so use it to retry after onLoadFail.
+   */
   public load(): void {
     const handle = findNodeHandle(this.bidmadRef.current);
-    if (handle) {
-      if (Platform.OS === 'android') {
-        const commandId =
-          UIManager.getViewManagerConfig(ComponentName).Commands.load!.toString();
-        UIManager.dispatchViewManagerCommand(handle, commandId, [
-          handle,
-          this.props.androidZoneId,
-        ]);
-      } else if (Platform.OS === 'ios') {
-        const commandId = UIManager.getViewManagerConfig(ComponentName).Commands.load as number;
-        UIManager.dispatchViewManagerCommand(handle, commandId, []);
-      }
+    const commands = (UIManager.getViewManagerConfig(ComponentName) as
+      | { Commands?: { [name: string]: number } }
+      | null)?.Commands;
+    if (handle != null && commands?.load != null) {
+      UIManager.dispatchViewManagerCommand(handle, commands.load, []);
     }
   }
 }
 
-type RNBidmadBannerProps = {
+export type RNBidmadBannerProps = {
   iOSZoneId?: string;
   androidZoneId?: string;
-  bannerSize?: string;
+  bannerSize?: RNBidmadBannerSizeValue;
+  /** Receives the banner's controller; controller.load() retries loading, e.g. after onLoadFail. */
   onControllerCreated?: (controller: RNBidmadBannerController) => void;
-  onLoad?: () => void;
-  onLoadFail?: (error: string) => void;
-  onClick?: () => void;
+  onLoad?: (info?: RNBidmadAdInfo) => void;
+  onLoadFail?: (error: string, errorCode?: number) => void;
+  onClick?: (info?: RNBidmadAdInfo) => void;
 };
 
-type RNBidmadPluginRef = React.RefObject<View>;
+function bannerDimensions(size?: RNBidmadBannerSizeValue) {
+  switch (size) {
+    case RNBidmadBannerSize.MREC:
+      return { width: 300, height: 250 };
+    case RNBidmadBannerSize.LARGE_BANNER:
+      return { width: 320, height: 100 };
+    default:
+      // BANNER, and the default when no size is given
+      return { width: 320, height: 50 };
+  }
+}
 
 export const RNBidmadBanner = (props: RNBidmadBannerProps) => {
-  if (UIManager.getViewManagerConfig(ComponentName) == null) {
-    throw new Error(LINKING_ERROR);
+  const bidmadRef = useRef<React.ComponentRef<typeof View>>(null);
+  // One controller for the banner's lifetime, so an inline onControllerCreated never loops.
+  const controllerRef = useRef<RNBidmadBannerController | null>(null);
+  if (controllerRef.current === null) {
+    controllerRef.current = new RNBidmadBannerController(bidmadRef);
   }
 
-  let width: number;
-  let height: number;
-
-  if (props.bannerSize) {
-    if (props.bannerSize === RNBidmadBannerSize.MREC) {
-      width = 300;
-      height = 250;
-    } else if (props.bannerSize === RNBidmadBannerSize.LARGE_BANNER) {
-      width = 320;
-      height = 100;
-    } else {
-      width = 320;
-      height = 50;
-    }
-  } else {
-    // default value if size is not given
-    width = 320;
-    height = 50;
-  }
-
-  const bidmadRef = useRef(null);
-  const androidTimerId = useRef(0);
-
+  const { onControllerCreated } = props;
   useEffect(() => {
-    const controller = new RNBidmadBannerController(bidmadRef, props);
-    if (props.onControllerCreated) {
-      props.onControllerCreated(controller);
-    }
+    onControllerCreated?.(controllerRef.current!);
+  }, [onControllerCreated]);
 
-    const viewId: number = findNodeHandle(bidmadRef.current)!;
-
-    if (Platform.OS === "android") {
-      setAndroidCallbackEvent(viewId);
-      controller.load();
-    }
-
-    return () => {
-      if (Platform.OS === "android") {
-        removeAndroidCallbackEvent(viewId);
-        clearInterval(androidTimerId.current);
-      }
-    };
-  }, [props.onControllerCreated]);
-
-  const setAndroidCallbackEvent = (viewId: number) => {
-    const loadEventKey = "onLoad_" + viewId;
-    if (androidCallbackEvents[loadEventKey] != undefined) {
-      androidCallbackEvents[loadEventKey].remove();
-      androidCallbackEvents[loadEventKey] = undefined;
-    }
-
-    const loadEvent = androidEventEmitter?.addListener(loadEventKey, (_) => {
-      androidCallbackEvents[loadEventKey] = loadEvent;
-
-      if (androidTimerId.current == 0) {
-        const executeCallback = () => {
-          const commandId =
-            UIManager.getViewManagerConfig(
-              ComponentName
-            ).Commands.reload!.toString();
-          UIManager.dispatchViewManagerCommand(viewId, commandId, [viewId]);
-        };
-        androidTimerId.current = setInterval(executeCallback, 1000 * 60) as any;
-      }
-
-      if (props.onLoad) {
-        props.onLoad();
-      }
-    });
-
-    const loadFailEventKey = "onLoadFail_" + viewId;
-    if (androidCallbackEvents[loadFailEventKey] != undefined) {
-      androidCallbackEvents[loadFailEventKey].remove();
-      androidCallbackEvents[loadFailEventKey] = undefined;
-    }
-
-    const loadFailEvent = androidEventEmitter?.addListener(
-      loadFailEventKey,
-      (params) => {
-        androidCallbackEvents[loadFailEventKey] = loadFailEvent;
-
-        if (props.onLoadFail) {
-          const msg = params ? params.error : "No Message";
-          props.onLoadFail(msg);
-        }
-      }
-    );
-
-    const clickEventKey = "onClick_" + viewId;
-    if (androidCallbackEvents[clickEventKey] != undefined) {
-      androidCallbackEvents[clickEventKey].remove();
-      androidCallbackEvents[clickEventKey] = undefined;
-    }
-
-    const clickEvent = androidEventEmitter?.addListener(clickEventKey, (_) => {
-      androidCallbackEvents[clickEventKey] = clickEvent;
-
-      if (props.onClick) {
-        props.onClick();
-      }
-    });
-  };
-
-  const removeAndroidCallbackEvent = (viewId: number) => {
-    const loadEventKey = "onLoad_" + viewId;
-    if (androidCallbackEvents[loadEventKey] != undefined) {
-      androidCallbackEvents[loadEventKey].remove();
-      androidCallbackEvents[loadEventKey] = undefined;
-    }
-
-    const loadFailEventKey = "onLoadFail_" + viewId;
-    if (androidCallbackEvents[loadFailEventKey] != undefined) {
-      androidCallbackEvents[loadFailEventKey].remove();
-      androidCallbackEvents[loadFailEventKey] = undefined;
-    }
-
-    const clickEventKey = "onClick_" + viewId;
-    if (androidCallbackEvents[clickEventKey] != undefined) {
-      androidCallbackEvents[clickEventKey].remove();
-      androidCallbackEvents[clickEventKey] = undefined;
-    }
-  };
-
-  let componentProps: any;
-
-  if (Platform.OS === "android") {
-    componentProps = {
-      style: {
-        width: width,
-        height: height,
-        alignSelf: "center",
-      },
-      zoneId: props.androidZoneId,
-      onLoad: props.onLoad,
-      onLoadFail: props.onLoadFail,
-      onClick: props.onClick,
-      ref: bidmadRef,
-    };
-  } else if (Platform.OS === "ios") {
-    componentProps = {
-      style: {
-        width: width,
-        height: height,
-        alignSelf: "center",
-      },
-      zoneId: props.iOSZoneId,
-      onLoad: props.onLoad,
-      onLoadFail: (event: any) => {
-        const error: string = event.nativeEvent.error;
-        if (props.onLoadFail) {
-          props.onLoadFail(error);
-        }
-      },
-      onClickHandler: props.onClick,
-      ref: bidmadRef,
-    };
-  }
-
-  if (Platform.OS === "android") {
-    return (
-      <View>
-        <RNBidmadBannerComponent {...componentProps} />
-      </View>
-    );
-  } else if (Platform.OS === "ios") {
-    return (
-      <View>
-        <RNBidmadBannerComponent {...componentProps} />
-      </View>
-    );
-  } else {
+  if (Platform.OS !== "ios" && Platform.OS !== "android") {
     return <View />;
   }
+
+  const Banner = getNativeBanner();
+  const zoneId = Platform.OS === "ios" ? props.iOSZoneId : props.androidZoneId;
+  const { width, height } = bannerDimensions(props.bannerSize);
+
+  return (
+    <View>
+      <Banner
+        ref={bidmadRef as any}
+        style={{ width, height, alignSelf: "center" }}
+        zoneId={zoneId}
+        onLoad={(event) => props.onLoad?.(parseAdInfo(event.nativeEvent.info))}
+        onLoadFail={(event) =>
+          props.onLoadFail?.(event.nativeEvent.error ?? "No Message", event.nativeEvent.errorCode)
+        }
+        onClickHandler={(event) => props.onClick?.(parseAdInfo(event.nativeEvent.info))}
+      />
+    </View>
+  );
 };
 
 export default RNBidmadBanner;

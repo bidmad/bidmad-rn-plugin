@@ -13,159 +13,215 @@ import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
+import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.bridge.WritableMap;
-import com.facebook.react.modules.core.DeviceEventManagerModule;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 public class RNRewardModule extends ReactContextBaseJavaModule {
-	Activity mActivity;
-	ReactApplicationContext mContext;
-	final String eventName = "BidmadRewardCallback";
-	String mInstanceId = "";
-	public RNRewardModule(ReactApplicationContext context) {
-		super(context);
-		mContext = context;
-		mActivity = context.getCurrentActivity();
+	private static final String EVENT_NAME = "BidmadRewardCallback";
+
+	/**
+	 * One JS RNBidmadReward. Like a native app, the SDK ad is created with the instance when an
+	 * Activity is available; otherwise on first load()/show(). The SDK's callbacks, including those
+	 * of its automatic reload after a show, are passed through unchanged.
+	 */
+	private static final class Entry {
+		final String zoneId;
+		@Nullable RNReward ad;
+
+		Entry(String zoneId) {
+			this.zoneId = zoneId;
+		}
 	}
 
+	// Touched on the UI thread only.
+	private final Map<String, Entry> entries = new HashMap<>();
+
+	public RNRewardModule(ReactApplicationContext context) {
+		super(context);
+	}
+
+	@NonNull
 	@Override
 	public String getName() {
 		return "RNBidmadRewardModule";
 	}
 
 	@ReactMethod
-	public void createInstance(String zoneId, Promise promise) { //test에서 activity가 생성되지 않는 경우가 있는지 확인 필요
-		ReactApplicationContext context = getReactApplicationContext();
-		mActivity = context.getCurrentActivity();
-		if (mActivity != null) {
-			RNReward reward = new RNReward(zoneId);
-			reward.initObject(mActivity);
-			setListener(reward);
-			mInstanceId = reward.getInstanceId();
-		}
-
-		promise.resolve(mInstanceId);
+	public void createInstance(String zoneId, Promise promise) {
+		String instanceId = UUID.randomUUID().toString();
+		onUiThread(() -> {
+			Entry entry = new Entry(zoneId);
+			entries.put(instanceId, entry);
+			obtainAd(instanceId, entry);
+			promise.resolve(instanceId);
+		});
 	}
 
 	@ReactMethod
 	public void load(String instanceId, Promise promise) {
-		RNReward reward = RNReward.getInstance(instanceId);
-		if (reward != null) {
-			reward.load();
-		}
-
-		promise.resolve(null);
+		onUiThread(() -> {
+			Entry entry = entries.get(instanceId);
+			if (entry != null) {
+				RNReward ad = obtainAd(instanceId, entry);
+				if (ad != null) {
+					ad.load();
+				} else {
+					send(instanceId, "onRewardLoadFail", null, null, "No current Activity to load the ad with.");
+				}
+			}
+			promise.resolve(null);
+		});
 	}
 
+	/** As natively: shows a loaded ad; without one, the SDK starts loading instead. */
 	@ReactMethod
 	public void show(String instanceId, Promise promise) {
-		RNReward reward = RNReward.getInstance(instanceId);
-		if (reward != null) {
-			reward.show();
-		}
-
-		promise.resolve(null);
+		onUiThread(() -> {
+			Entry entry = entries.get(instanceId);
+			if (entry != null) {
+				RNReward ad = obtainAd(instanceId, entry);
+				if (ad != null) {
+					ad.show();
+				} else {
+					send(instanceId, "onRewardShowFail", null, null, "No current Activity to show the ad on.");
+				}
+			}
+			promise.resolve(null);
+		});
 	}
 
 	@ReactMethod
 	public void isLoaded(String instanceId, Promise promise) {
-		RNInterstitial intersitial = RNInterstitial.getInstance(instanceId);
-		if (intersitial != null) {
-			promise.resolve(intersitial.isLoaded());
-		} else {
-			promise.resolve(false);
-		}
+		onUiThread(() -> {
+			Entry entry = entries.get(instanceId);
+			promise.resolve(entry != null && entry.ad != null && entry.ad.isLoaded());
+		});
 	}
 
 	@ReactMethod
 	public void disposeInstance(String instanceId, Promise promise) {
-		RNReward reward = RNReward.getInstance(instanceId);
-		if (reward != null) {
-			reward.release();
-		}
-
-		promise.resolve(null);
-	}
-
-	public void setListener(RNReward reward) {
-		reward.setListener(new RewardListener() {
-			@Override
-			public void onLoadAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardLoad");
-				sendEvent(params);
+		onUiThread(() -> {
+			Entry entry = entries.remove(instanceId);
+			if (entry != null && entry.ad != null) {
+				entry.ad.setListener(null);
 			}
-
-			@Override
-			public void onShowAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardShow");
-				sendEvent(params);
-			}
-
-			@Override
-			public void onLoadFailAd(BMAdError bmAdError) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardLoadFail");
-				params.putString("error", bmAdError.getMsg());
-				sendEvent(params);
-			}
-
-      @Override
-      public void onShowFailAd(BMAdError error, @NonNull BMAdInfo info) {
-        //Currently not supported.
-      }
-
-      @Override
-			public void onCompleteAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardComplete");
-				sendEvent(params);
-			}
-
-			@Override
-			public void onCloseAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardClose");
-				sendEvent(params);
-			}
-
-			@Override
-			public void onClickAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardClick");
-				sendEvent(params);
-			}
-
-			@Override
-			public void onSkipAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onRewardSkip");
-				sendEvent(params);
-			}
+			promise.resolve(null);
 		});
 	}
 
 	@ReactMethod
 	public void addListener(String eventName) {
-		// Set up any upstream listeners or background tasks as necessary
+		// Required by NativeEventEmitter; events are sent through the device event emitter.
 	}
 
 	@ReactMethod
 	public void removeListeners(Integer count) {
-		// Remove upstream listeners, stop unnecessary background tasks
+		// Required by NativeEventEmitter.
 	}
 
-	private void sendEvent(@Nullable WritableMap params) {
-		ReactApplicationContext context = getReactApplicationContext();
-		if(context != null) {
-			context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit(eventName, params);
+	@Override
+	public void invalidate() {
+		super.invalidate();
+		onUiThread(() -> {
+			for (Entry entry : entries.values()) {
+				if (entry.ad != null) {
+					entry.ad.setListener(null);
+				}
+			}
+			entries.clear();
+		});
+	}
+
+	/**
+	 * The instance's SDK ad, created now with the current Activity if needed. An ad that is not
+	 * loaded is recreated when the Activity has changed, so it never shows on a destroyed one.
+	 */
+	@Nullable
+	private RNReward obtainAd(String instanceId, Entry entry) {
+		Activity activity = getReactApplicationContext().getCurrentActivity();
+		if (activity == null) {
+			return entry.ad;
 		}
+		if (entry.ad == null || (entry.ad.getActivity() != activity && !entry.ad.isLoaded())) {
+			if (entry.ad != null) {
+				entry.ad.setListener(null);
+			}
+			RNReward ad = new RNReward(activity, entry.zoneId);
+			ad.setListener(listener(instanceId));
+			entry.ad = ad;
+		}
+		return entry.ad;
+	}
+
+	private RewardListener listener(String instanceId) {
+		return new RewardListener() {
+			@Override
+			public void onLoadAd(BMAdInfo info) {
+				send(instanceId, "onRewardLoad", info, null, null);
+			}
+
+			@Override
+			public void onLoadFailAd(BMAdError error) {
+				send(instanceId, "onRewardLoadFail", null, error, null);
+			}
+
+			@Override
+			public void onShowAd(BMAdInfo info) {
+				send(instanceId, "onRewardShow", info, null, null);
+			}
+
+			@Override
+			public void onShowFailAd(BMAdError error, BMAdInfo info) {
+				send(instanceId, "onRewardShowFail", info, error, null);
+			}
+
+			@Override
+			public void onCompleteAd(BMAdInfo info) {
+				send(instanceId, "onRewardComplete", info, null, null);
+			}
+
+			@Override
+			public void onSkipAd(BMAdInfo info) {
+				send(instanceId, "onRewardSkip", info, null, null);
+			}
+
+			@Override
+			public void onClickAd(BMAdInfo info) {
+				send(instanceId, "onRewardClick", info, null, null);
+			}
+
+			@Override
+			public void onCloseAd(BMAdInfo info) {
+				send(instanceId, "onRewardClose", info, null, null);
+			}
+		};
+	}
+
+	private static void onUiThread(Runnable runnable) {
+		if (UiThreadUtil.isOnUiThread()) {
+			runnable.run();
+		} else {
+			UiThreadUtil.runOnUiThread(runnable);
+		}
+	}
+
+	private void send(String instanceId, String action, @Nullable BMAdInfo info, @Nullable BMAdError error, @Nullable String message) {
+		WritableMap params = Arguments.createMap();
+		params.putString("instanceId", instanceId);
+		params.putString("action", action);
+		WritableMap infoMap = BidmadBridgeEvent.info(info);
+		if (infoMap != null) {
+			params.putMap("info", infoMap);
+		}
+		if (error != null) {
+			BidmadBridgeEvent.addError(params, error);
+		} else if (message != null) {
+			params.putString("error", message);
+		}
+		getReactApplicationContext().emitDeviceEvent(EVENT_NAME, params);
 	}
 }

@@ -1,58 +1,31 @@
-buildscript {
-  repositories {
-    google()
-    mavenCentral()
-  }
-
-  dependencies {
-    classpath "com.android.tools.build:gradle:8.1.1"
-  }
-}
-
 def isNewArchitectureEnabled() {
   return rootProject.hasProperty("newArchEnabled") && rootProject.getProperty("newArchEnabled") == "true"
 }
 
+// The Android Gradle Plugin comes from the app (React Native 0.89 uses AGP 9).
 apply plugin: "com.android.library"
 
 if (isNewArchitectureEnabled()) {
   apply plugin: "com.facebook.react"
+
+  // Codegen scans only the plugin's own sources (it has no specs). The default, the package root,
+  // also covers example/node_modules in this repository and generates other libraries' classes again.
+  react {
+    jsRootDir = file("../src/")
+  }
 }
 
-def getExtOrDefault(name) {
-  return rootProject.ext.has(name) ? rootProject.ext.get(name) : project.properties["BidmadRnPlugin_" + name]
-}
-
+// The app's root `ext` values win; gradle.properties holds the fallbacks.
 def getExtOrIntegerDefault(name) {
   return rootProject.ext.has(name) ? rootProject.ext.get(name) : (project.properties["BidmadRnPlugin_" + name]).toInteger()
 }
 
-def supportsNamespace() {
-  def parsed = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')
-  def major = parsed[0].toInteger()
-  def minor = parsed[1].toInteger()
-
-  // Namespace support was added in 7.3.0
-  return (major == 7 && minor >= 3) || major >= 8
-}
-
 android {
-  if (supportsNamespace()) {
-    namespace "com.bidmadrnplugin"
-
-    sourceSets {
-      main {
-        manifest.srcFile "src/main/AndroidManifestNew.xml"
-      }
-    }
-  }
-
-  compileSdkVersion getExtOrIntegerDefault("compileSdkVersion")
+  namespace "com.bidmadrnplugin"
+  compileSdk getExtOrIntegerDefault("compileSdkVersion")
 
   defaultConfig {
-    minSdkVersion getExtOrIntegerDefault("minSdkVersion")
-    targetSdkVersion getExtOrIntegerDefault("targetSdkVersion")
-
+    minSdk getExtOrIntegerDefault("minSdkVersion")
   }
 
   buildTypes {
@@ -61,13 +34,13 @@ android {
     }
   }
 
-  lintOptions {
+  lint {
     disable "GradleCompatible"
   }
 
   compileOptions {
-    sourceCompatibility JavaVersion.VERSION_1_8
-    targetCompatibility JavaVersion.VERSION_1_8
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
   }
 }
 
@@ -81,6 +54,7 @@ rootProject.allprojects {
     maven { url 'https://artifact.bytedance.com/repository/pangle/' } //Pangle
     maven { url "https://teads.jfrog.io/artifactory/SDKAndroid-maven-prod" } //Teads
     maven { url 'https://taboolapublic.jfrog.io/artifactory/mobile-release'} //Taboola
+    maven { url 'https://repo.premiumads.net/artifactory/mobile-ads-sdk/' } //PremiumAds
   }
 }
 
@@ -90,20 +64,20 @@ dependencies {
   //noinspection GradleDynamicVersion
   implementation "com.facebook.react:react-android:+"
 
-  implementation 'ad.helper.openbidding:admob-obh:3.25.0'
-  implementation 'com.adop.sdk:bidmad-androidx:3.25.0'
-  implementation 'com.adop.sdk.adapter:adfit:3.19.5.0'
-  implementation 'com.adop.sdk.adapter:admixer:1.0.9.0'
-  implementation 'com.adop.sdk.adapter:admob:24.4.0.1'
-  implementation 'com.adop.sdk.adapter:adpopcorn:3.8.2.0'
-  implementation 'com.adop.sdk.adapter:applovin:13.3.1.0'
-  implementation 'com.adop.sdk.adapter:coupang:1.0.0.5'
-  implementation 'com.adop.sdk.adapter:fyber:8.3.7.0'
-  implementation 'com.adop.sdk.adapter:ortb:1.0.1'
-  implementation 'com.adop.sdk.adapter:mobwith:1.1.4'
-  implementation 'com.adop.sdk.adapter:pangle:7.2.0.6.0'
-  implementation 'com.adop.sdk.adapter:taboola:4.0.8.0'
-  implementation 'com.adop.sdk.adapter:unityads:4.15.0.0'
-  implementation 'com.adop.sdk.adapter:vungle:7.5.0.0'
-  implementation 'com.adop.sdk.partners:admobbidding:1.1.0'
+  // Bidmad-Android gold-standard set (default branch) minus Coupang.
+  implementation 'ad.helper.openbidding:admob-obh:3.28.2'
+  implementation 'com.adop.sdk:bidmad-androidx:3.28.6'
+  implementation 'com.adop.sdk.adapter:adfit:3.21.17.1'
+  implementation 'com.adop.sdk.adapter:admob:25.4.0.0'
+  implementation 'com.adop.sdk.adapter:applovin:13.6.2.1'
+  implementation 'com.adop.sdk.adapter:fyber:8.4.6.0'
+  implementation 'com.adop.sdk.adapter:ortb:1.0.3'
+  implementation 'com.adop.sdk.adapter:mobwith:2.0.4'
+  implementation 'com.adop.sdk.adapter:pangle:8.1.0.3.0'
+  implementation 'com.adop.sdk.adapter:premiumads:1.0.10.0'
+  implementation 'com.adop.sdk.adapter:taboola:4.0.38.0'
+  implementation 'com.adop.sdk.adapter:teads:6.2.0.0'
+  implementation 'com.adop.sdk.adapter:unityads:4.19.0.0'
+  implementation 'com.adop.sdk.adapter:vungle:7.7.7.1'
+  implementation 'com.adop.sdk.partners:admobbidding:1.1.6'
 }

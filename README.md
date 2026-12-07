@@ -1,6 +1,9 @@
 # bidmad-rn-plugin
 
 > [!IMPORTANT]
+> **Version 0.11.0 moves iOS to Swift Package Manager.** BidmadSDK 7.2.0 and later are published only as Swift packages, so the plugin now requires **React Native 0.89 or later** with the app in React Native's Swift Package Manager mode, and **iOS 15.0** or later. See [Installation](#installation) and [Migrating from 0.10.x](#migrating-from-010x). Expo is not supported yet.
+
+> [!IMPORTANT]
 > Starting with version 0.10.0, the previously used Appkey has been changed to AppDomain.<br>
 > **AppDomain is not compatible with existing Appkeys, so a new AppDomain must be issued to initiaize.**<br>
 > If you are updating to version 0.10.0, please contact **Techlabs Platform Operations Team.**<br>
@@ -10,6 +13,7 @@ Bidmad-RN-Plugin is a plugin for using Bidmad, a mobile app advertisement SDK, i
 ## Shortcuts
 **Project Setups**
 - [Installation](#installation)
+- [Migrating from 0.10.x](#migrating-from-010x)
 - [Setting SKAdNetwork Identifiers and User Tracking Description (Only for iOS)](#setting-skadnetwork-identifiers-and-user-tracking-description-only-for-ios)
 - [Proguard Options (Only for Android)](#proguard-options-only-for-android)
 - [Setting Admob App Identifier](#setting-admob-app-identifier)
@@ -29,22 +33,77 @@ Bidmad-RN-Plugin is a plugin for using Bidmad, a mobile app advertisement SDK, i
 
 ## Installation
 > [!IMPORTANT]
-> Bidmad does not support fabric architecture.<br>
-> Starting from version 0.10.4, the following development environment is required.<br>
-> iOS development environment requires **Minimum Deployments iOS 13.0 or above**.<br>
-> AOS development environment requires **Minimum SDK 23 / Kotlin 2.1.0 or above**.
+> Starting from version 0.11.0, the following development environment is required.<br>
+> **React Native 0.89 or above**, with the iOS project in React Native's Swift Package Manager mode (`npx react-native spm`). React Native 0.89 runs the New Architecture; the plugin's modules run through its compatibility layer for legacy modules.<br>
+> iOS development environment requires **Minimum Deployments iOS 15.0 or above**.<br>
+> AOS development environment requires **Minimum SDK 24 / Kotlin 2.1.0 or above**.<br>
+> Expo is not supported yet.
+
 ```sh
 npm install bidmad-rn-plugin
-
-# before building ios application, please make sure all cocoapods depedencies are installed
-npx pod-install ios
 ```
+
+### iOS: Swift Package Manager
+
+BidmadSDK 7.2.0 and later are not published to CocoaPods. The plugin ships a Swift package that includes BidmadSDK and the ad network adapters, and React Native's Swift Package Manager mode links it into your app.
+
+1. Move the iOS project to React Native's Swift Package Manager mode (once per app). This removes the CocoaPods integration:
+    ```sh
+    npx react-native spm add --deintegrate
+    ```
+    After later `npm install` runs, `npx react-native spm` refreshes the setup (the Xcode build also re-syncs it). Use React Native's default local setup; the remote mode (`RN_SPM_REMOTE_URL`) is not supported.
+2. Don't add Bidmad packages or `pod 'Bidmad*'` lines to your app. The plugin's Swift package brings BidmadSDK 7.2.0 and the ad network adapters below.
+3. Every other native library in your app must also work in Swift Package Manager mode: it ships its own `Package.swift`, or React Native generates one from its podspec. React Native cannot generate one for a library that mixes Swift and Objective-C sources; `npx react-native spm` lists the libraries it skipped.
+4. Keep `-ObjC` in the app target's **Other Linker Flags** (React Native's templates set it). Without it, the ad network adapters are left out of the app silently.
+5. Set the [AdMob App Identifier](#setting-admob-app-identifier) in Info.plist. The AdMob SDK stops the app at launch without it.
+
+If the app still uses CocoaPods, `pod install` stops with these instructions.
+
+<details markdown="1">
+<summary>Ad network adapters included in the plugin (iOS)</summary>
+<br>
+
+| Swift package | Version |
+|---|---|
+| BidmadSDK-SPM (BidmadSDK, OpenBiddingHelper, BidmadGoogleGDPRAdapter) | 7.2.0 |
+| BidmadGoogleAdMobAdapter-SPM | 7.2.0+13.11.0 |
+| BidmadGoogleAdManagerAdapter-SPM | 7.2.0+13.11.0 |
+| BidmadAppLovinAdapter-SPM | 7.2.0+13.7.0 |
+| BidmadUnityAdsAdapter-SPM | 7.2.0+4.21.0 |
+| BidmadPangleAdapter-SPM | 7.2.0+8.4.0-release.7 |
+| BidmadFyberAdapter-SPM | 7.2.0+8.5.1 |
+| BidmadVungleAdapter-SPM | 7.2.0+7.7.8 |
+| BidmadTeadsAdapter-SPM | 7.2.0+6.1.0 |
+| BidmadAdFitAdapter-SPM | 7.2.0+3.18.3 |
+| BidmadAdpieAdapter-SPM | 7.2.0+1.6.16 |
+| BidmadTaboolaAdapter-SPM | 7.2.0+3.9.12 |
+| BidmadPremiumAdsGoogleAdapter-SPM | 7.2.0+1.0.6 |
+| BidmadMobwithAdapter-SPM | 7.2.0 |
+| BidmadORTBAdapter-SPM | 7.2.0 |
+| BidmadPartnersAdMobBidding-SPM (BidmadPartnersAdMobBidding, BidmadPartnersAdMobBiddingDynamicSDKs) | 7.2.0 |
+
+</details>
+
+### Android
+
+The plugin includes the Bidmad Android SDK and the ad network adapters, and adds the Maven repositories they need; apps declare nothing.
+
+- React Native 0.89's template sets `android:usesCleartextTraffic="${usesCleartextTraffic}"` on `<application>` in `android/app/src/main/AndroidManifest.xml` (`false` in release builds). The MobWith adapter declares `true`, so release builds stop with `Manifest merger failed : Attribute application@usesCleartextTraffic`. Remove that attribute from your manifest; the adapter's value then applies.
+
+### Migrating from 0.10.x
+
+1. Update React Native to 0.89 or later, and raise the iOS deployment target to 15.0.
+2. Remove every `pod 'Bidmad*'` line from `ios/Podfile`.
+3. Run `npx react-native spm add --deintegrate` in the app directory, then build from `ios/<App>.xcodeproj`.
+4. Android: remove any Bidmad adapter you added to the app yourself in 0.10.x (the plugin includes them). minSdkVersion must be 24 or higher; before a release build, see the `usesCleartextTraffic` note under [Android](#android).
+
+The JavaScript API is unchanged.
 
 ## Usage
 
 ### Privacy Manifest Settings & Xcode (Only for iOS)
 
-- Bidmad RN Plugin supports Xcode 15.3. If you are using Xcode version lower than 15.3, please update to the latest version.
+- Bidmad RN Plugin requires Xcode 16 or later (React Native 0.89's Swift packages need Swift 6 tools).
 - When submitting your application to the App Store, use the following guide to properly set up your privacy survey: [Guide for Privacy Manifest & Privacy Survey](https://github.com/bidmad/Bidmad-iOS/wiki/Guide-for-Privacy-Manifest-&-Privacy-Survey-%5BEN%5D)
 
 ### Setting SKAdNetwork Identifiers and User Tracking Description (Only for iOS)
@@ -758,6 +817,9 @@ npx pod-install ios
 
 - If you are using the Proguard option, you must apply the Proguard option below.
 
+> [!CAUTION]
+> React Native 0.89 builds Android with Android Gradle Plugin 9.x. Release builds with code shrinking (`enableProguardInReleaseBuilds = true` / `minifyEnabled true`) currently fail there: the Taboola adapter's ProGuard rules include `-dontshrink`, and R8 stops in `androidx.core.location.LocationManagerCompat`. Keep code shrinking off (the React Native template's default) until a fixed Taboola adapter is released.
+
 <details markdown="1">
 <summary>Proguard Options</summary>
 <br>
@@ -848,7 +910,7 @@ Since iOS 14.5, App Tracking Transparency (ATT) message is required to be displa
 Bidmad plugin provides the interface for displaying ATT message popup, and it can be used as demonstrated below.
 
 ```js
-import { RNBidmadCommon } from "bidmad-rn-plugin";
+import { RNBidmadCommon, RNBidmadTrackingAuthorizationStatus } from "bidmad-rn-plugin";
 
 const appTrackingStatus = await RNBidmadCommon.reqAdTrackingAuthorization();
 
@@ -865,11 +927,10 @@ case RNBidmadTrackingAuthorizationStatus.Denied:
 case RNBidmadTrackingAuthorizationStatus.Authorized:
   console.log("AUTHORIZED");
   break;
-case RNBidmadTrackingAuthorizationStatus.LessThaniOS14:
-  console.log("LESS THAN IOS 14.5");
-  break;
 }
 ```
+
+On Android there is no tracking prompt; the method returns `NotDetermined`.
 
 ### Initializing BidmadSDK
 
@@ -947,6 +1008,23 @@ Refer to the following table for understanding what sizes are supported.
 </tbody>
 </table>
 
+`onLoad` and `onClick` receive the ad's info (`RNBidmadAdInfo`, including `loadedBannerAdSize`), and `onLoadFail` also an error code: `(error, errorCode) => …`.
+
+The banner loads by itself when it appears, and a loaded banner refreshes on the zone's interval. On Android it pauses and resumes with the app, as the native guide's `onPause()` / `onResume()` do. To retry loading yourself, for example after `onLoadFail`, use the banner's controller. As with the native SDKs, the call is ignored while an ad is loaded:
+```js
+const controller = useRef<RNBidmadBannerController | null>(null);
+
+<RNBidmadBanner
+  ... other props ...
+  onControllerCreated={(created) => {
+    controller.current = created;
+  }}
+/>
+
+// asks the SDK to load an ad (ignored while one is loaded)
+controller.current?.load();
+```
+
 ### Interstitial Ad
 
 The interstitial ad covers the whole screen with advertisement until the user closes the ad.
@@ -970,6 +1048,9 @@ interstitialAd?.setCallbacks({
   onShow: () => {
     console.log("SHOW");
   },
+  onShowFail: (error: string) => {
+    console.error("SHOW FAIL", error);
+  },
   onClick: () => {
     console.log("CLICK");
   },
@@ -983,7 +1064,17 @@ interstitialAd?.load();
 ... AFTER RECEIVING onLoad CALLBACK FROM AD ...
 
 interstitialAd?.show();
+
+... WHEN THE AD IS NO LONGER NEEDED (E.G. THE SCREEN UNMOUNTS) ...
+
+interstitialAd?.dispose();
 ```
+
+- The callbacks are the SDK's own, passed through unchanged. As in the native SDKs, the next ad is loaded automatically after a show, and its result arrives as `onLoad` / `onLoadFail` too.
+- As natively, `show()` without a loaded ad starts loading one instead of showing. `onShowFail` reports a loaded ad the SDK could not present.
+- Callbacks receive the ad's info (`RNBidmadAdInfo`: `adNetworkName`, `adType`, `zoneId`, `vpc`, `vpi`), and failures also an error code, e.g. `onLoad: (info) => …`, `onLoadFail: (error, errorCode) => …`.
+- `isLoaded()` returns whether an ad is ready to show.
+- `dispose()` releases the ad and its event listener. Call it when the ad is no longer needed; the instance cannot be used afterwards.
 
 ### Reward Ad
 
@@ -1009,6 +1100,9 @@ rewardAd?.setCallbacks({
   onShow: () => {
     console.log("SHOW");
   },
+  onShowFail: (error: string) => {
+    console.log("SHOW FAIL", error);
+  },
   onComplete: () => {
     console.log("COMPLETE");
     // ** REWARD THE USER **
@@ -1029,7 +1123,17 @@ rewardAd?.load();
 ... AFTER RECEIVING onLoad CALLBACK FROM AD ...
 
 rewardAd?.show();
+
+... WHEN THE AD IS NO LONGER NEEDED (E.G. THE SCREEN UNMOUNTS) ...
+
+rewardAd?.dispose();
 ```
+
+- The callbacks are the SDK's own, passed through unchanged. As in the native SDKs, the next ad is loaded automatically after a show, and its result arrives as `onLoad` / `onLoadFail` too.
+- As natively, `show()` without a loaded ad starts loading one instead of showing. `onShowFail` reports a loaded ad the SDK could not present.
+- Callbacks receive the ad's info (`RNBidmadAdInfo`: `adNetworkName`, `adType`, `zoneId`, `vpc`, `vpi`), and failures also an error code, e.g. `onLoad: (info) => …`, `onLoadFail: (error, errorCode) => …`.
+- `isLoaded()` returns whether an ad is ready to show.
+- `dispose()` releases the ad and its event listener. Call it when the ad is no longer needed; the instance cannot be used afterwards.
 
 ### GDPR Interface
 
@@ -1043,7 +1147,9 @@ When testing GDPR functionalities, you can simulate the European region for test
 // Please look for the following and copy the identifier
 // UMPDebugSettings.testDeviceIdentifiers = @[ @"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" ];
 
-gdprInterface?.setDebug(
+const gdprInterface = await RNBidmadGDPR.create();
+
+await gdprInterface?.setDebug(
   "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX", // TEST DEVICE IDENTIFIER
   true                                    // SIMULATE EU REGION? TRUE: EUROPE REGION - FALSE: DON'T SIMULATE
 );
@@ -1165,6 +1271,8 @@ gdprInterface?.setCallbacks({
 await gdprInterface?.requestConsentInfoUpdate();
 ```
 
+The failure callbacks also receive the error code: `(formError, errorCode) => …`. When the consent flow is finished, call `gdprInterface?.dispose()` to release the instance and its event listener.
+
 ### Other Interfaces
 
 - Enabling debug logs
@@ -1191,10 +1299,10 @@ const retrievedId = await RNBidmadCommon.getTestDeviceId();
 
 - Setting whether your app can only receive children-directed ads
 ```js
-// setting the child-directed ads property
+// getting the child-directed ads property
 const isChild = await RNBidmadCommon.isChildDirectedTreatment();
 
-// getting the child-directed ads property
+// setting the child-directed ads property
 await RNBidmadCommon.setChildDirectedAds(!isChild);
 ```
 

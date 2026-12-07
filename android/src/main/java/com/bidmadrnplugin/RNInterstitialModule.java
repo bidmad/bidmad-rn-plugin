@@ -13,135 +13,205 @@ import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
+import com.facebook.react.bridge.UiThreadUtil;
 import com.facebook.react.bridge.WritableMap;
-import com.facebook.react.modules.core.DeviceEventManagerModule;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 public class RNInterstitialModule extends ReactContextBaseJavaModule {
-	Activity mActivity;
-	ReactApplicationContext mContext;
-	final String eventName = "BidmadInterstitialCallback";
-	String mInstanceId = "";
-	public RNInterstitialModule(ReactApplicationContext context) {
-		super(context);
-		mContext = context;
-		mActivity = context.getCurrentActivity();
+	private static final String EVENT_NAME = "BidmadInterstitialCallback";
+
+	/**
+	 * One JS RNBidmadInterstitial. Like a native app, the SDK ad is created with the instance when
+	 * an Activity is available; otherwise on first load()/show(). The SDK's callbacks, including
+	 * those of its automatic reload after a show, are passed through unchanged.
+	 */
+	private static final class Entry {
+		final String zoneId;
+		@Nullable RNInterstitial ad;
+
+		Entry(String zoneId) {
+			this.zoneId = zoneId;
+		}
 	}
 
+	// Touched on the UI thread only.
+	private final Map<String, Entry> entries = new HashMap<>();
+
+	public RNInterstitialModule(ReactApplicationContext context) {
+		super(context);
+	}
+
+	@NonNull
 	@Override
 	public String getName() {
 		return "RNBidmadInterstitialModule";
 	}
 
 	@ReactMethod
-	public void createInstance(String zoneId, Promise promise) { //test에서 activity가 생성되지 않는 경우가 있는지 확인 필요
-		ReactApplicationContext context = getReactApplicationContext();
-		mActivity = context.getCurrentActivity();
-		if (mActivity != null) {
-			RNInterstitial intersitial = new RNInterstitial(zoneId);
-			intersitial.initObject(mActivity);
-			setListener(intersitial);
-			mInstanceId = intersitial.getInstanceId();
-		}
-
-		promise.resolve(mInstanceId);
+	public void createInstance(String zoneId, Promise promise) {
+		String instanceId = UUID.randomUUID().toString();
+		onUiThread(() -> {
+			Entry entry = new Entry(zoneId);
+			entries.put(instanceId, entry);
+			obtainAd(instanceId, entry);
+			promise.resolve(instanceId);
+		});
 	}
 
 	@ReactMethod
 	public void load(String instanceId, Promise promise) {
-		RNInterstitial intersitial = RNInterstitial.getInstance(instanceId);
-		if (intersitial != null) {
-			intersitial.load();
-		}
-
-		promise.resolve(null);
+		onUiThread(() -> {
+			Entry entry = entries.get(instanceId);
+			if (entry != null) {
+				RNInterstitial ad = obtainAd(instanceId, entry);
+				if (ad != null) {
+					ad.load();
+				} else {
+					send(instanceId, "onInterstitialLoadFail", null, null, "No current Activity to load the ad with.");
+				}
+			}
+			promise.resolve(null);
+		});
 	}
 
+	/** As natively: shows a loaded ad; without one, the SDK starts loading instead. */
 	@ReactMethod
 	public void show(String instanceId, Promise promise) {
-		RNInterstitial intersitial = RNInterstitial.getInstance(instanceId);
-		if (intersitial != null) {
-			intersitial.show();
-		}
-
-		promise.resolve(null);
+		onUiThread(() -> {
+			Entry entry = entries.get(instanceId);
+			if (entry != null) {
+				RNInterstitial ad = obtainAd(instanceId, entry);
+				if (ad != null) {
+					ad.show();
+				} else {
+					send(instanceId, "onInterstitialShowFail", null, null, "No current Activity to show the ad on.");
+				}
+			}
+			promise.resolve(null);
+		});
 	}
 
 	@ReactMethod
 	public void isLoaded(String instanceId, Promise promise) {
-		RNInterstitial intersitial = RNInterstitial.getInstance(instanceId);
-		if (intersitial != null) {
-			promise.resolve(intersitial.isLoaded());
-		} else {
-			promise.resolve(false);
-		}
+		onUiThread(() -> {
+			Entry entry = entries.get(instanceId);
+			promise.resolve(entry != null && entry.ad != null && entry.ad.isLoaded());
+		});
 	}
 
 	@ReactMethod
 	public void disposeInstance(String instanceId, Promise promise) {
-		RNInterstitial intersitial = RNInterstitial.getInstance(instanceId);
-		if (intersitial != null) {
-			intersitial.release();
-		}
-
-		promise.resolve(null);
-	}
-
-	public void setListener(RNInterstitial interstitial) {
-		interstitial.setListener(new InterstitialListener() {
-			@Override
-			public void onLoadAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onInterstitialLoad");
-				sendEvent(params);
+		onUiThread(() -> {
+			Entry entry = entries.remove(instanceId);
+			if (entry != null && entry.ad != null) {
+				entry.ad.setListener(null);
 			}
-
-			@Override
-			public void onShowAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onInterstitialShow");
-				sendEvent(params);
-			}
-
-			@Override
-			public void onLoadFailAd(BMAdError bmAdError) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onInterstitialLoadFail");
-				params.putString("error", bmAdError.getMsg());
-				sendEvent(params);
-			}
-
-      @Override
-      public void onShowFailAd(BMAdError error, @NonNull BMAdInfo info) {
-        //Currently not supported.
-      }
-
-      @Override
-			public void onCloseAd(@NonNull BMAdInfo info) {
-				WritableMap params = Arguments.createMap();
-				params.putString("instanceId", mInstanceId);
-				params.putString("action", "onInterstitialClose");
-				sendEvent(params);
-			}
+			promise.resolve(null);
 		});
 	}
 
 	@ReactMethod
 	public void addListener(String eventName) {
-		// Set up any upstream listeners or background tasks as necessary
+		// Required by NativeEventEmitter; events are sent through the device event emitter.
 	}
 
 	@ReactMethod
 	public void removeListeners(Integer count) {
-		// Remove upstream listeners, stop unnecessary background tasks
+		// Required by NativeEventEmitter.
 	}
 
-	private void sendEvent(@Nullable WritableMap params) {
-//		ReactApplicationContext context = getReactApplicationContext();
-		if(mContext != null) {
-			mContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit(eventName, params);
+	@Override
+	public void invalidate() {
+		super.invalidate();
+		onUiThread(() -> {
+			for (Entry entry : entries.values()) {
+				if (entry.ad != null) {
+					entry.ad.setListener(null);
+				}
+			}
+			entries.clear();
+		});
+	}
+
+	/**
+	 * The instance's SDK ad, created now with the current Activity if needed. An ad that is not
+	 * loaded is recreated when the Activity has changed, so it never shows on a destroyed one.
+	 */
+	@Nullable
+	private RNInterstitial obtainAd(String instanceId, Entry entry) {
+		Activity activity = getReactApplicationContext().getCurrentActivity();
+		if (activity == null) {
+			return entry.ad;
 		}
+		if (entry.ad == null || (entry.ad.getActivity() != activity && !entry.ad.isLoaded())) {
+			if (entry.ad != null) {
+				entry.ad.setListener(null);
+			}
+			RNInterstitial ad = new RNInterstitial(activity, entry.zoneId);
+			ad.setListener(listener(instanceId));
+			entry.ad = ad;
+		}
+		return entry.ad;
+	}
+
+	private InterstitialListener listener(String instanceId) {
+		return new InterstitialListener() {
+			@Override
+			public void onLoadAd(BMAdInfo info) {
+				send(instanceId, "onInterstitialLoad", info, null, null);
+			}
+
+			@Override
+			public void onLoadFailAd(BMAdError error) {
+				send(instanceId, "onInterstitialLoadFail", null, error, null);
+			}
+
+			@Override
+			public void onShowAd(BMAdInfo info) {
+				send(instanceId, "onInterstitialShow", info, null, null);
+			}
+
+			@Override
+			public void onShowFailAd(BMAdError error, BMAdInfo info) {
+				send(instanceId, "onInterstitialShowFail", info, error, null);
+			}
+
+			@Override
+			public void onClickAd(BMAdInfo info) {
+				send(instanceId, "onInterstitialClick", info, null, null);
+			}
+
+			@Override
+			public void onCloseAd(BMAdInfo info) {
+				send(instanceId, "onInterstitialClose", info, null, null);
+			}
+		};
+	}
+
+	private static void onUiThread(Runnable runnable) {
+		if (UiThreadUtil.isOnUiThread()) {
+			runnable.run();
+		} else {
+			UiThreadUtil.runOnUiThread(runnable);
+		}
+	}
+
+	private void send(String instanceId, String action, @Nullable BMAdInfo info, @Nullable BMAdError error, @Nullable String message) {
+		WritableMap params = Arguments.createMap();
+		params.putString("instanceId", instanceId);
+		params.putString("action", action);
+		WritableMap infoMap = BidmadBridgeEvent.info(info);
+		if (infoMap != null) {
+			params.putMap("info", infoMap);
+		}
+		if (error != null) {
+			BidmadBridgeEvent.addError(params, error);
+		} else if (message != null) {
+			params.putString("error", message);
+		}
+		getReactApplicationContext().emitDeviceEvent(EVENT_NAME, params);
 	}
 }

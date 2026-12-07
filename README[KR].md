@@ -1,6 +1,9 @@
 # bidmad-rn-plugin
 
 > [!IMPORTANT]
+> **0.11.0 버전부터 iOS는 Swift Package Manager로 전환되었습니다.** BidmadSDK 7.2.0 이상은 Swift Package로만 배포되므로, 플러그인은 **React Native 0.89 이상**과 React Native의 Swift Package Manager 모드, **iOS 15.0 이상**을 요구합니다. [Installation](#installation)과 [0.10.x에서 마이그레이션](#010x에서-마이그레이션)을 참고해 주세요. Expo는 아직 지원하지 않습니다.
+
+> [!IMPORTANT]
 > 0.10.0 버전부터는 기존에 사용하던 **Appkey가 AppDomain으로 변경**되었습니다.<br>
 > **AppDomain은 기존 Appkey와 호환이 되지 않아 initiaize를 위해서는 AppDomain을 새로 발급받으셔야 합니다.**<br>
 > 0.10.0 버전으로 업데이트 하시는 경우에는 **테크랩스 플랫폼 사업부 운영팀에 연락 부탁 드립니다.**<br>
@@ -10,6 +13,7 @@ Bidmad-RN-Plugin은 모바일 앱 광고 SDK인 Bidmad를 React Native에서 사
 ## 바로가기
 **프로젝트 설정**
 - [Installation](#installation)
+- [0.10.x에서 마이그레이션](#010x에서-마이그레이션)
 - [SKAdNetwork 식별자 및 사용자 추적 설명 설정 (iOS에만 해당)](#skadnetwork-식별자-및-사용자-추적-설명-설정-ios에만-해당)
 - [Proguard 옵션 (Android에만 해당)](#proguard-옵션-android에만-해당)
 - [Admob App ID 설정](#admob-app-id-설정)
@@ -30,23 +34,77 @@ Bidmad-RN-Plugin은 모바일 앱 광고 SDK인 Bidmad를 React Native에서 사
 ## Installation
 
 > [!IMPORTANT]
-> Bidmad는 fabric architecture를 지원하지 않습니다. <br>
-> 0.10.4 버전부터 다음의 개발환경이 요구됩니다.<br>
-> iOS 개발환경은 **Minimum Deployments iOS 13.0 이상**을 요구합니다.<br>
-> AOS 개발환경은 **Minimum SDK 23 / Kotlin 2.1.0 이상**을 요구합니다.
+> 0.11.0 버전부터 다음의 개발환경이 요구됩니다.<br>
+> **React Native 0.89 이상**이 필요하며, iOS 프로젝트는 React Native의 Swift Package Manager 모드(`npx react-native spm`)를 사용해야 합니다. React Native 0.89는 New Architecture로 동작하며, 플러그인의 모듈은 기존(legacy) 모듈 호환 레이어를 통해 동작합니다.<br>
+> iOS 개발환경은 **Minimum Deployments iOS 15.0 이상**을 요구합니다.<br>
+> AOS 개발환경은 **Minimum SDK 24 / Kotlin 2.1.0 이상**을 요구합니다.<br>
+> Expo는 아직 지원하지 않습니다.
 
 ```sh
 npm install bidmad-rn-plugin
-
-# iOS 애플리케이션을 빌드하기 전에 모든 Cocoapods 디펜던시 항목이 설치하세요.
-npx pod-install ios
 ```
+
+### iOS: Swift Package Manager
+
+BidmadSDK 7.2.0 이상은 CocoaPods에 배포되지 않습니다. 플러그인은 BidmadSDK와 광고 네트워크 어댑터를 포함한 Swift Package를 제공하며, React Native의 Swift Package Manager 모드가 이를 앱에 링크합니다.
+
+1. iOS 프로젝트를 React Native의 Swift Package Manager 모드로 전환합니다(앱마다 한 번). CocoaPods 연동은 제거됩니다.
+    ```sh
+    npx react-native spm add --deintegrate
+    ```
+    이후 `npm install`을 실행한 뒤에는 `npx react-native spm`으로 설정을 갱신합니다(Xcode 빌드 시에도 다시 동기화됩니다). React Native의 기본(local) 설정을 사용해 주세요. remote 모드(`RN_SPM_REMOTE_URL`)는 지원하지 않습니다.
+2. 앱에 Bidmad 패키지나 `pod 'Bidmad*'` 항목을 추가하지 마세요. 플러그인의 Swift Package가 BidmadSDK 7.2.0과 아래 광고 네트워크 어댑터를 함께 가져옵니다.
+3. 앱에서 사용하는 다른 네이티브 라이브러리도 모두 Swift Package Manager 모드에서 동작해야 합니다. 라이브러리가 자체 `Package.swift`를 제공하거나, React Native가 podspec으로부터 생성할 수 있어야 합니다. Swift와 Objective-C 소스가 섞인 라이브러리는 React Native가 생성하지 못하며, 건너뛴 라이브러리는 `npx react-native spm` 출력에 표시됩니다.
+4. 앱 타깃의 **Other Linker Flags**에 `-ObjC`를 유지해 주세요(React Native 템플릿에 기본 설정되어 있습니다). 없으면 광고 네트워크 어댑터가 별도 경고 없이 앱에서 빠집니다.
+5. Info.plist에 [Admob App ID](#admob-app-id-설정)를 설정해 주세요. 설정하지 않으면 AdMob SDK가 앱 실행 시 앱을 중단합니다.
+
+앱이 아직 CocoaPods를 사용하는 경우 `pod install`이 위 안내와 함께 중단됩니다.
+
+<details markdown="1">
+<summary>플러그인에 포함된 광고 네트워크 어댑터 (iOS)</summary>
+<br>
+
+| Swift Package | 버전 |
+|---|---|
+| BidmadSDK-SPM (BidmadSDK, OpenBiddingHelper, BidmadGoogleGDPRAdapter) | 7.2.0 |
+| BidmadGoogleAdMobAdapter-SPM | 7.2.0+13.11.0 |
+| BidmadGoogleAdManagerAdapter-SPM | 7.2.0+13.11.0 |
+| BidmadAppLovinAdapter-SPM | 7.2.0+13.7.0 |
+| BidmadUnityAdsAdapter-SPM | 7.2.0+4.21.0 |
+| BidmadPangleAdapter-SPM | 7.2.0+8.4.0-release.7 |
+| BidmadFyberAdapter-SPM | 7.2.0+8.5.1 |
+| BidmadVungleAdapter-SPM | 7.2.0+7.7.8 |
+| BidmadTeadsAdapter-SPM | 7.2.0+6.1.0 |
+| BidmadAdFitAdapter-SPM | 7.2.0+3.18.3 |
+| BidmadAdpieAdapter-SPM | 7.2.0+1.6.16 |
+| BidmadTaboolaAdapter-SPM | 7.2.0+3.9.12 |
+| BidmadPremiumAdsGoogleAdapter-SPM | 7.2.0+1.0.6 |
+| BidmadMobwithAdapter-SPM | 7.2.0 |
+| BidmadORTBAdapter-SPM | 7.2.0 |
+| BidmadPartnersAdMobBidding-SPM (BidmadPartnersAdMobBidding, BidmadPartnersAdMobBiddingDynamicSDKs) | 7.2.0 |
+
+</details>
+
+### Android
+
+플러그인은 Bidmad Android SDK와 광고 네트워크 어댑터, 그리고 필요한 Maven 저장소를 함께 추가하므로 앱에서 별도로 선언할 항목은 없습니다.
+
+- React Native 0.89 템플릿은 `android/app/src/main/AndroidManifest.xml`의 `<application>`에 `android:usesCleartextTraffic="${usesCleartextTraffic}"`를 설정합니다(release 빌드에서 `false`). MobWith 어댑터는 `true`를 선언하므로 release 빌드가 `Manifest merger failed : Attribute application@usesCleartextTraffic` 오류로 중단됩니다. 앱 매니페스트에서 해당 속성을 제거해 주세요. 제거하면 어댑터의 값이 적용됩니다.
+
+### 0.10.x에서 마이그레이션
+
+1. React Native를 0.89 이상으로 업데이트하고, iOS 배포 타깃을 15.0 이상으로 올립니다.
+2. `ios/Podfile`에서 `pod 'Bidmad*'` 항목을 모두 제거합니다.
+3. 앱 디렉터리에서 `npx react-native spm add --deintegrate`를 실행한 뒤, `ios/<App>.xcodeproj`로 빌드합니다.
+4. Android: 0.10.x에서 앱에 직접 추가한 Bidmad 어댑터가 있다면 제거해 주세요(플러그인이 포함합니다). minSdkVersion은 24 이상이어야 하며, release 빌드 전 [Android](#android) 항목의 `usesCleartextTraffic` 안내를 확인해 주세요.
+
+JavaScript API는 변경되지 않았습니다.
 
 ## Usage
 
 ### 개인정보 보호 매니페스트 세팅 및 Xcode (iOS에만 해당)
 
-- Bidmad RN 플러그인은 Xcode 15.3을 지원합니다. Xcode 버전 15.3 미만을 사용하고 계시다면 최신 버전으로 업데이트해주세요.
+- Bidmad RN 플러그인은 Xcode 16 이상이 필요합니다(React Native 0.89의 Swift Package는 Swift 6 도구를 사용합니다).
 - App Store에 애플리케이션을 제출할 때 다음 가이드를 참고하여 개인정보 보호 정책 및 설문조사를 올바르게 설정하세요: [Guide for Privacy Manifest & Privacy Survey](https://github.com/bidmad/Bidmad-iOS/wiki/Guide-for-Privacy-Manifest-&-Privacy-Survey-%5BKR%5D)
 
 ### SKAdNetwork 식별자 및 사용자 추적 설명 설정 (iOS에만 해당)
@@ -760,6 +818,9 @@ npx pod-install ios
 
 - Proguard 옵션을 사용하고 있는 경우 아래 프로가드 옵션을 적용해야 합니다.
 
+> [!CAUTION]
+> React Native 0.89는 Android를 Android Gradle Plugin 9.x로 빌드합니다. 이 환경에서는 현재 코드 축소(`enableProguardInReleaseBuilds = true` / `minifyEnabled true`)를 켠 release 빌드가 실패합니다. Taboola 어댑터의 ProGuard 규칙에 `-dontshrink`가 포함되어 있어 R8이 `androidx.core.location.LocationManagerCompat`에서 중단됩니다. 코드 축소를 꺼 주세요.
+
 <details markdown="1">
 <summary>Proguard Options</summary>
 <br>
@@ -850,7 +911,7 @@ iOS 14.5부터, 사용자 데이터 추적 또는 수집 전에 사용자 동의
 Bidmad 플러그인은 ATT 메시지 팝업을 표시하기 위한 인터페이스를 제공하며, 아래와 같이 사용할 수 있습니다.
 
 ```js
-import { RNBidmadCommon } from "bidmad-rn-plugin";
+import { RNBidmadCommon, RNBidmadTrackingAuthorizationStatus } from "bidmad-rn-plugin";
 
 const appTrackingStatus = await RNBidmadCommon.reqAdTrackingAuthorization();
 
@@ -867,11 +928,10 @@ case RNBidmadTrackingAuthorizationStatus.Denied:
 case RNBidmadTrackingAuthorizationStatus.Authorized:
   console.log("AUTHORIZED");
   break;
-case RNBidmadTrackingAuthorizationStatus.LessThaniOS14:
-  console.log("LESS THAN IOS 14.5");
-  break;
 }
 ```
+
+Android에는 추적 권한 팝업이 없으며, 메서드는 `NotDetermined`를 반환합니다.
 
 ### BidmadSDK 초기화
 
@@ -945,6 +1005,23 @@ RNBidmadBanner의 크기는 미리 정해져 있습니다. "bannerSize" prop에 
 </tbody>
 </table>
 
+`onLoad`와 `onClick`은 광고 정보(`RNBidmadAdInfo`, `loadedBannerAdSize` 포함)를, `onLoadFail`은 에러 코드도 함께 전달합니다: `(error, errorCode) => …`.
+
+배너는 화면에 나타나면 자동으로 로드되며, 로드된 배너는 존에 설정된 주기로 갱신됩니다. Android에서는 네이티브 가이드의 `onPause()` / `onResume()`처럼 앱과 함께 일시 정지·재개됩니다. `onLoadFail` 이후처럼 직접 다시 로드하려면 배너의 컨트롤러를 사용합니다. 네이티브 SDK와 마찬가지로 광고가 로드된 상태에서는 호출이 무시됩니다.
+```js
+const controller = useRef<RNBidmadBannerController | null>(null);
+
+<RNBidmadBanner
+  ... other props ...
+  onControllerCreated={(created) => {
+    controller.current = created;
+  }}
+/>
+
+// SDK에 광고 로드 요청 (로드된 광고가 있으면 무시됨)
+controller.current?.load();
+```
+
 ### 전면 광고
 
 전면 광고는 사용자가 광고를 닫을 때까지 전체 화면에 광고를 표시합니다. 이 광고 형식은 일반적으로 페이지 A에서 B로 전환하는 중간에 표시됩니다.
@@ -967,6 +1044,9 @@ interstitialAd?.setCallbacks({
   onShow: () => {
     console.log("SHOW");
   },
+  onShowFail: (error: string) => {
+    console.error("SHOW FAIL", error);
+  },
   onClick: () => {
     console.log("CLICK");
   },
@@ -980,7 +1060,17 @@ interstitialAd?.load();
 ... AFTER RECEIVING onLoad CALLBACK FROM AD ...
 
 interstitialAd?.show();
+
+... WHEN THE AD IS NO LONGER NEEDED (E.G. THE SCREEN UNMOUNTS) ...
+
+interstitialAd?.dispose();
 ```
+
+- 콜백은 SDK의 콜백을 그대로 전달합니다. 네이티브 SDK와 마찬가지로 광고가 노출되면 다음 광고가 자동으로 로드되며, 그 결과도 `onLoad` / `onLoadFail`로 전달됩니다.
+- 네이티브와 마찬가지로 로드된 광고 없이 `show()`를 호출하면 광고를 표시하는 대신 로드를 시작합니다. `onShowFail`은 로드된 광고를 SDK가 표시하지 못한 경우에 호출됩니다.
+- 콜백은 광고 정보(`RNBidmadAdInfo`: `adNetworkName`, `adType`, `zoneId`, `vpc`, `vpi`)를, 실패 콜백은 에러 코드도 함께 전달합니다. 예: `onLoad: (info) => …`, `onLoadFail: (error, errorCode) => …`.
+- `isLoaded()`는 표시할 광고가 준비되었는지 반환합니다.
+- `dispose()`는 광고와 이벤트 리스너를 해제합니다. 광고가 더 이상 필요 없을 때 호출해 주세요. 호출 후에는 인스턴스를 사용할 수 없습니다.
 
 ### 리워드 광고
 
@@ -1004,6 +1094,9 @@ rewardAd?.setCallbacks({
   onShow: () => {
     console.log("SHOW");
   },
+  onShowFail: (error: string) => {
+    console.log("SHOW FAIL", error);
+  },
   onComplete: () => {
     console.log("COMPLETE");
     // ** REWARD THE USER **
@@ -1024,7 +1117,17 @@ rewardAd?.load();
 ... AFTER RECEIVING onLoad CALLBACK FROM AD ...
 
 rewardAd?.show();
+
+... WHEN THE AD IS NO LONGER NEEDED (E.G. THE SCREEN UNMOUNTS) ...
+
+rewardAd?.dispose();
 ```
+
+- 콜백은 SDK의 콜백을 그대로 전달합니다. 네이티브 SDK와 마찬가지로 광고가 노출되면 다음 광고가 자동으로 로드되며, 그 결과도 `onLoad` / `onLoadFail`로 전달됩니다.
+- 네이티브와 마찬가지로 로드된 광고 없이 `show()`를 호출하면 광고를 표시하는 대신 로드를 시작합니다. `onShowFail`은 로드된 광고를 SDK가 표시하지 못한 경우에 호출됩니다.
+- 콜백은 광고 정보(`RNBidmadAdInfo`: `adNetworkName`, `adType`, `zoneId`, `vpc`, `vpi`)를, 실패 콜백은 에러 코드도 함께 전달합니다. 예: `onLoad: (info) => …`, `onLoadFail: (error, errorCode) => …`.
+- `isLoaded()`는 표시할 광고가 준비되었는지 반환합니다.
+- `dispose()`는 광고와 이벤트 리스너를 해제합니다. 광고가 더 이상 필요 없을 때 호출해 주세요. 호출 후에는 인스턴스를 사용할 수 없습니다.
 
 ### GDPR 인터페이스
 
@@ -1036,7 +1139,9 @@ GDPR 기능을 테스트할 때, 테스트 목적으로 다음 인터페이스�
 // Please look for the following and copy the identifier
 // UMPDebugSettings.testDeviceIdentifiers = @[ @"XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" ];
 
-gdprInterface?.setDebug(
+const gdprInterface = await RNBidmadGDPR.create();
+
+await gdprInterface?.setDebug(
   "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX", // TEST DEVICE IDENTIFIER
   true                                    // SIMULATE EU REGION? TRUE: EUROPE REGION - FALSE: DON'T SIMULATE
 );
@@ -1158,6 +1263,8 @@ gdprInterface?.setCallbacks({
 await gdprInterface?.requestConsentInfoUpdate();
 ```
 
+실패 콜백은 에러 코드도 함께 전달합니다: `(formError, errorCode) => …`. 동의 절차가 끝나면 `gdprInterface?.dispose()`를 호출해 인스턴스와 이벤트 리스너를 해제해 주세요.
+
 ### 기타 인터페이스
 
 - 디버그 로그 활성화
@@ -1184,10 +1291,10 @@ const retrievedId = await RNBidmadCommon.getTestDeviceId();
 
 - 앱이 어린이 대상 광고만 받을 수 있는지 설정
 ```js
-// setting the child-directed ads property
+// getting the child-directed ads property
 const isChild = await RNBidmadCommon.isChildDirectedTreatment();
 
-// getting the child-directed ads property
+// setting the child-directed ads property
 await RNBidmadCommon.setChildDirectedAds(!isChild);
 ```
 

@@ -12,10 +12,8 @@ import ad.helper.openbidding.BidmadCommon;
 import ad.helper.openbidding.initialize.BidmadInitializeListener;
 
 public class RNCommonModule extends ReactContextBaseJavaModule {
-    static ReactApplicationContext mReactContext;
-
     public RNCommonModule(ReactApplicationContext reactContext) {
-        mReactContext = reactContext;
+        super(reactContext);
     }
 
     @Override
@@ -25,17 +23,13 @@ public class RNCommonModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void initializeSdk(String appDomain, Promise promise){
-        if(mReactContext != null) {
-            Common.setRunningPlatform(PLATFORM.ReactNative);
-            BidmadCommon.initializeSdk(mReactContext, appDomain, new BidmadInitializeListener() {
-                @Override
-                public void onInitialized(boolean result) {
-                    promise.resolve(result);
-                }
-            });
-        } else {
-            promise.resolve(false);
-        }
+        Common.setRunningPlatform(PLATFORM.ReactNative);
+        BidmadCommon.initializeSdk(getReactApplicationContext(), appDomain, new BidmadInitializeListener() {
+            @Override
+            public void onInitialized(boolean result) {
+                promise.resolve(result);
+            }
+        });
     }
 
     @ReactMethod
